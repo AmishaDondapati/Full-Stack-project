@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Previous build (rebuilt inside Docker)
+dist/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+build.log
+install.log
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+# Docker
+Dockerfile*
+.dockerignore
+nginx.conf
+
+# TS incremental
+*.tsbuildinfo

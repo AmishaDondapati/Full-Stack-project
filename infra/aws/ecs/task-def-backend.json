@@ -1,0 +1,137 @@
+{
+  "_comment": [
+    "ECS Task Definition — Backend (Express API + WebSocket + React frontend)",
+    "",
+    "BEFORE REGISTERING:",
+    "  1. Replace all <PLACEHOLDER> values with your actual values",
+    "  2. Store secrets in AWS Secrets Manager — reference them via 'secrets' array",
+    "     (Do NOT put real secret values in this file — it is committed to Git)",
+    "  3. Replace <AWS_ACCOUNT_ID> with your 12-digit AWS account ID",
+    "  4. Replace <AWS_REGION> with your region (e.g. ap-south-1)",
+    "  5. Replace <IMAGE_TAG> with the git-<sha> tag from ecr-push.sh",
+    "",
+    "REGISTER:",
+    "  aws ecs register-task-definition --cli-input-json file://infra/aws/ecs/task-def-backend.json"
+  ],
+  "family": "recruitment-backend",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+
+  "cpu": "512",
+  "memory": "1024",
+
+  "executionRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/recruitment-ecs-execution-role",
+  "taskRoleArn":      "arn:aws:iam::<AWS_ACCOUNT_ID>:role/recruitment-ecs-task-role",
+
+  "containerDefinitions": [
+    {
+      "name": "recruitment-backend",
+
+      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/recruitment-backend:<IMAGE_TAG>",
+
+      "essential": true,
+
+      "portMappings": [
+        {
+          "containerPort": 5000,
+          "hostPort":      5000,
+          "protocol":      "tcp"
+        }
+      ],
+
+      "environment": [
+        { "name": "NODE_ENV",                 "value": "production" },
+        { "name": "PORT",                     "value": "5000" },
+        { "name": "JWT_EXPIRES_IN",           "value": "15m" },
+        { "name": "REFRESH_TOKEN_EXPIRES_IN", "value": "7d" },
+        { "name": "AI_MODEL",                 "value": "gpt-4o-mini" },
+        { "name": "AI_BASE_URL",              "value": "https://api.openai.com/v1" },
+        { "name": "UPLOAD_DIR",               "value": "/app/uploads" },
+        { "name": "MAX_FILE_SIZE_MB",         "value": "10" },
+        { "name": "CDN_CACHE_MAX_AGE",        "value": "31536000" },
+        { "name": "AWS_REGION",               "value": "<AWS_REGION>" },
+        { "name": "RATE_LIMIT_WINDOW_MS",     "value": "900000" },
+        { "name": "RATE_LIMIT_MAX_REQUESTS",  "value": "100" },
+        {
+          "_comment": "CORS — replace with your real domain",
+          "name": "FRONTEND_URL",
+          "value": "https://yourdomain.com"
+        },
+        {
+          "name": "CORS_ORIGINS",
+          "value": "https://yourdomain.com"
+        },
+        {
+          "_comment": "Google OAuth — update redirect URI to production domain",
+          "name": "GOOGLE_REDIRECT_URI",
+          "value": "https://yourdomain.com/api/v1/auth/google/callback"
+        }
+      ],
+
+      "secrets": [
+        {
+          "_comment": "DATABASE_URL stored in Secrets Manager as a plain string",
+          "name":      "DATABASE_URL",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:recruitment/prod/DATABASE_URL"
+        },
+        {
+          "name":      "JWT_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:recruitment/prod/JWT_SECRET"
+        },
+        {
+          "name":      "REFRESH_TOKEN_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:recruitment/prod/REFRESH_TOKEN_SECRET"
+        },
+        {
+          "name":      "REDIS_URL",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:recruitment/prod/REDIS_URL"
+        },
+        {
+          "name":      "AI_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:recruitment/prod/AI_API_KEY"
+        },
+        {
+          "name":      "GOOGLE_CLIENT_ID",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:recruitment/prod/GOOGLE_CLIENT_ID"
+        },
+        {
+          "name":      "GOOGLE_CLIENT_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:recruitment/prod/GOOGLE_CLIENT_SECRET"
+        },
+        {
+          "name":      "WEBHOOK_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:recruitment/prod/WEBHOOK_SECRET"
+        }
+      ],
+
+      "healthCheck": {
+        "_comment": "Uses /health/ready — returns 503 until DB + Redis are reachable",
+        "command":     ["CMD-SHELL", "wget -qO- http://localhost:5000/health/ready || exit 1"],
+        "interval":    30,
+        "timeout":     10,
+        "retries":     3,
+        "startPeriod": 60
+      },
+
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group":         "/ecs/recruitment-backend",
+          "awslogs-region":        "<AWS_REGION>",
+          "awslogs-stream-prefix": "ecs",
+          "awslogs-create-group":  "true"
+        }
+      },
+
+      "stopTimeout": 30,
+
+      "ulimits": [
+        {
+          "name":      "nofile",
+          "softLimit": 65536,
+          "hardLimit": 65536
+        }
+      ]
+    }
+  ]
+}

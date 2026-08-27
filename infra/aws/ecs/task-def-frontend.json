@@ -1,0 +1,61 @@
+{
+  "_comment": [
+    "ECS Task Definition — Frontend (Nginx serving React SPA)",
+    "",
+    "NOTE: In the default same-port architecture, the backend Express server",
+    "serves frontend/dist/ on port 5000. This task definition is only needed",
+    "when you deploy the frontend as a SEPARATE ECS service.",
+    "",
+    "Replace <PLACEHOLDER> values before registering.",
+    "",
+    "REGISTER:",
+    "  aws ecs register-task-definition --cli-input-json file://infra/aws/ecs/task-def-frontend.json"
+  ],
+  "family": "recruitment-frontend",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+
+  "cpu": "256",
+  "memory": "512",
+
+  "executionRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/recruitment-ecs-execution-role",
+
+  "containerDefinitions": [
+    {
+      "name": "recruitment-frontend",
+
+      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/recruitment-frontend:<IMAGE_TAG>",
+
+      "essential": true,
+
+      "portMappings": [
+        {
+          "containerPort": 80,
+          "hostPort":      80,
+          "protocol":      "tcp"
+        }
+      ],
+
+      "environment": [],
+
+      "healthCheck": {
+        "_comment": "Nginx serves index.html — 200 means the container is alive",
+        "command":     ["CMD-SHELL", "wget -qO- http://localhost:80/ || exit 1"],
+        "interval":    30,
+        "timeout":     10,
+        "retries":     3,
+        "startPeriod": 30
+      },
+
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group":         "/ecs/recruitment-frontend",
+          "awslogs-region":        "<AWS_REGION>",
+          "awslogs-stream-prefix": "ecs",
+          "awslogs-create-group":  "true"
+        }
+      }
+    }
+  ]
+}

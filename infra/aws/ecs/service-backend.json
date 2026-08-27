@@ -1,0 +1,74 @@
+{
+  "_comment": [
+    "ECS Service Definition — Backend",
+    "",
+    "WHAT THIS DOES:",
+    "  - Runs 1 backend Fargate task (scales to 3 under load)",
+    "  - Registers tasks with the ALB target group",
+    "  - Uses rolling deployment (no downtime updates)",
+    "",
+    "BEFORE RUNNING:",
+    "  Replace all <PLACEHOLDER> values (AWS_ACCOUNT_ID, AWS_REGION, SUBNET IDs, SG IDs)",
+    "  These values are output by the CloudFormation stack.",
+    "",
+    "CREATE SERVICE:",
+    "  aws ecs create-service --cli-input-json file://infra/aws/ecs/service-backend.json",
+    "",
+    "UPDATE SERVICE (new image):",
+    "  aws ecs update-service \\",
+    "    --cluster recruitment-cluster-production \\",
+    "    --service recruitment-backend \\",
+    "    --task-definition recruitment-backend:<NEW_REVISION> \\",
+    "    --force-new-deployment"
+  ],
+  "cluster":      "recruitment-cluster-production",
+  "serviceName":  "recruitment-backend",
+  "taskDefinition": "recruitment-backend",
+
+  "launchType": "FARGATE",
+
+  "desiredCount": 1,
+
+  "networkConfiguration": {
+    "awsvpcConfiguration": {
+      "subnets": [
+        "<PRIVATE_SUBNET_1_ID>",
+        "<PRIVATE_SUBNET_2_ID>"
+      ],
+      "securityGroups": [
+        "<BACKEND_SECURITY_GROUP_ID>"
+      ],
+      "assignPublicIp": "DISABLED"
+    }
+  },
+
+  "loadBalancers": [
+    {
+      "targetGroupArn": "<BACKEND_TARGET_GROUP_ARN>",
+      "containerName":  "recruitment-backend",
+      "containerPort":  5000
+    }
+  ],
+
+  "deploymentConfiguration": {
+    "minimumHealthyPercent": 50,
+    "maximumPercent":        200,
+    "deploymentCircuitBreaker": {
+      "enable":   true,
+      "rollback": true
+    }
+  },
+
+  "deploymentController": {
+    "type": "ECS"
+  },
+
+  "schedulingStrategy": "REPLICA",
+
+  "enableExecuteCommand": true,
+
+  "tags": [
+    { "key": "service",     "value": "recruitment-backend" },
+    { "key": "environment", "value": "production" }
+  ]
+}

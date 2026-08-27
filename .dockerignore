@@ -1,0 +1,62 @@
+# Root .dockerignore — used when build context is the project root
+# (worker/Dockerfile builds from root so it can reach backend/prisma/)
+
+# All node_modules
+**/node_modules/
+
+# All compiled output
+**/dist/
+
+# Secrets
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+
+# Logs
+**/*.log
+**/logs/
+**/install.log
+**/tsc_check.log
+**/build.log
+
+# Uploaded user files
+backend/uploads/
+
+# Tests
+**/tests/
+**/coverage/
+**/*.test.ts
+**/*.spec.ts
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+# Docker files themselves
+**/Dockerfile*
+**/.dockerignore
+
+# Documentation (not needed inside containers)
+docs/
+README.md
+
+# Frontend source not needed for worker build
+frontend/src/
+frontend/index.html
+frontend/vite.config.ts
+frontend/postcss.config.js
+frontend/tailwind.config.js
+frontend/tsconfig*.json
+frontend/nginx.conf
+frontend/.dockerignore
+
+# TS incremental
+**/*.tsbuildinfo

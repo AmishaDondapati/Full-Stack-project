@@ -1,0 +1,58 @@
+{
+  "_comment": [
+    "ECS Service Definition — Worker",
+    "",
+    "WORKER SCALING DESIGN:",
+    "  - Multiple worker ECS tasks can run simultaneously",
+    "  - BullMQ uses Redis-based distributed locking — each job is processed ONCE",
+    "    even with multiple worker tasks running (no duplicate processing)",
+    "  - Each worker task runs with concurrency=5 (see worker.ts)",
+    "    So 2 tasks = 10 concurrent jobs, 3 tasks = 15 concurrent jobs",
+    "  - Scale workers by CPU (queue processing is CPU-bound) or by queue depth",
+    "",
+    "  Worker 1 (task) ──┐",
+    "  Worker 2 (task) ──┤── Redis BullMQ ── job locking ── no duplicates",
+    "  Worker 3 (task) ──┘",
+    "",
+    "NO ALB NEEDED: Workers are queue consumers — they never receive inbound HTTP.",
+    "",
+    "CREATE SERVICE:",
+    "  aws ecs create-service --cli-input-json file://infra/aws/ecs/service-worker.json"
+  ],
+  "cluster":        "recruitment-cluster-production",
+  "serviceName":    "recruitment-worker",
+  "taskDefinition": "recruitment-worker",
+
+  "launchType": "FARGATE",
+
+  "desiredCount": 1,
+
+  "networkConfiguration": {
+    "awsvpcConfiguration": {
+      "subnets": [
+        "<PRIVATE_SUBNET_1_ID>",
+        "<PRIVATE_SUBNET_2_ID>"
+      ],
+      "securityGroups": [
+        "<WORKER_SECURITY_GROUP_ID>"
+      ],
+      "assignPublicIp": "DISABLED"
+    }
+  },
+
+  "deploymentConfiguration": {
+    "minimumHealthyPercent": 0,
+    "maximumPercent":        200,
+    "deploymentCircuitBreaker": {
+      "enable":   true,
+      "rollback": true
+    }
+  },
+
+  "enableExecuteCommand": true,
+
+  "tags": [
+    { "key": "service",     "value": "recruitment-worker" },
+    { "key": "environment", "value": "production" }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "_comment": [
+    "IAM Inline Policy — Task Role: Application-level AWS permissions",
+    "",
+    "WHY EACH PERMISSION:",
+    "",
+    "  S3 GetObject / PutObject / DeleteObject:",
+    "    The backend's resume upload feature stores files in S3.",
+    "    Scoped to the specific bucket — not all S3.",
+    "",
+    "  S3 ListBucket:",
+    "    Required by some AWS SDK operations when checking if an object exists.",
+    "",
+    "  cloudwatch:PutMetricData:",
+    "    Allows the application to push custom metrics (e.g. queue depth, error rate)",
+    "    to CloudWatch for monitoring dashboards.",
+    "    OPTIONAL — remove this statement if you don't use custom metrics.",
+    "",
+    "Replace <AWS_ACCOUNT_ID>, <AWS_REGION>, <S3_BUCKET> before applying."
+  ],
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ResumeS3Access",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": "arn:aws:s3:::<S3_BUCKET>/resumes/*"
+    },
+    {
+      "Sid": "ResumeS3ListBucket",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::<S3_BUCKET>",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": "resumes/*"
+        }
+      }
+    },
+    {
+      "Sid": "CustomMetrics",
+      "Effect": "Allow",
+      "Action": "cloudwatch:PutMetricData",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "cloudwatch:namespace": "RecruitmentPlatform"
+        }
+      }
+    }
+  ]
+}

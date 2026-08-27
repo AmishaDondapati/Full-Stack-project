@@ -1,0 +1,417 @@
+// ─── Prisma Schema — Recruitment Platform ────────────────────────────────────
+// Multi-tenant ATS with AI-powered resume analysis
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Tenant (Company) ────────────────────────────────────────────────────────
+model Tenant {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  industry    String?
+  website     String?
+  logo        String?
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users         User[]
+  jobs          Job[]
+  webhooks      WebhookEndpoint[]
+  notifications Notification[]
+
+  @@index([slug])
+}
+
+// ─── User ─────────────────────────────────────────────────────────────────────
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  passwordHash String?      // nullable — Google-only users have no password
+  firstName    String
+  lastName     String
+  role         Role
+  isActive     Boolean      @default(true)
+  tenantId     String?
+  // ── Google OAuth ────────────────────────────────────────────────────────────
+  googleId     String?      @unique  // Google's stable subject ID
+  authProvider AuthProvider @default(LOCAL)
+  avatar       String?      // Google profile picture URL
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  tenant           Tenant?           @relation(fields: [tenantId], references: [id])
+  candidate        Candidate?
+  sessions         Session[]
+  notifications    Notification[]
+  interviews       InterviewPanelist[]
+  feedbacks        InterviewFeedback[]
+  webhookEndpoints WebhookEndpoint[]
+
+  @@index([email])
+  @@index([tenantId])
+  @@index([role])
+}
+
+enum Role {
+  PLATFORM_ADMIN
+  COMPANY_ADMIN
+  RECRUITER
+  INTERVIEWER
+  CANDIDATE
+}
+
+// Authentication provider — LOCAL = email+password, GOOGLE = OAuth
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+}
+
+// ─── Session (Refresh token store) ───────────────────────────────────────────
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  refreshToken String   @unique
+  userAgent    String?
+  ipAddress    String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([refreshToken])
+}
+
+// ─── Candidate profile ────────────────────────────────────────────────────────
+model Candidate {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  headline     String?
+  phone        String?
+  location     String?
+  skills       String[]
+  bio          String?
+  linkedIn     String?
+  github       String?
+  portfolioUrl String?
+  resumeUrl    String?
+  resumeKey    String?  // Storage key (S3 or local path)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applications Application[]
+  education    Education[]
+  experience   Experience[]
+
+  @@index([userId])
+}
+
+model Education {
+  id           String   @id @default(cuid())
+  candidateId  String
+  institution  String
+  degree       String
+  field        String?
+  startYear    Int
+  endYear      Int?
+  isCurrent    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([candidateId])
+}
+
+model Experience {
+  id          String   @id @default(cuid())
+  candidateId String
+  company     String
+  title       String
+  location    String?
+  startDate   DateTime
+  endDate     DateTime?
+  isCurrent   Boolean  @default(false)
+  description String?
+  createdAt   DateTime @default(now())
+
+  candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([candidateId])
+}
+
+// ─── Job ─────────────────────────────────────────────────────────────────────
+model Job {
+  id                 String         @id @default(cuid())
+  title              String
+  description        String
+  location           String
+  employmentType     EmploymentType
+  experienceRequired String?
+  skills             String[]
+  salaryMin          Float?
+  salaryMax          Float?
+  currency           String?        @default("INR")
+  status             JobStatus      @default(DRAFT)
+  tenantId           String
+  createdById        String
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id])
+  applications Application[]
+
+  @@index([tenantId])
+  @@index([status])
+  @@index([tenantId, status])
+}
+
+enum JobStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+  ARCHIVED
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERNSHIP
+  FREELANCE
+}
+
+// ─── Application ──────────────────────────────────────────────────────────────
+model Application {
+  id           String            @id @default(cuid())
+  jobId        String
+  candidateId  String
+  status       ApplicationStatus @default(APPLIED)
+  coverLetter  String?
+  resumeUrl    String?
+  resumeKey    String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  job        Job               @relation(fields: [jobId], references: [id])
+  candidate  Candidate         @relation(fields: [candidateId], references: [id])
+  analysis   ResumeAnalysis?
+  interviews Interview[]
+  statusHistory ApplicationStatusHistory[]
+
+  @@unique([jobId, candidateId])
+  @@index([jobId])
+  @@index([candidateId])
+  @@index([status])
+}
+
+enum ApplicationStatus {
+  APPLIED
+  UNDER_REVIEW
+  SHORTLISTED
+  INTERVIEW_SCHEDULED
+  INTERVIEW_COMPLETED
+  SELECTED
+  REJECTED
+}
+
+model ApplicationStatusHistory {
+  id            String            @id @default(cuid())
+  applicationId String
+  fromStatus    ApplicationStatus?
+  toStatus      ApplicationStatus
+  changedById   String
+  note          String?
+  createdAt     DateTime          @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId])
+}
+
+// ─── Resume Analysis (AI output) ─────────────────────────────────────────────
+model ResumeAnalysis {
+  id             String   @id @default(cuid())
+  applicationId  String   @unique
+  skills         String[]
+  experience     String?
+  education      String?
+  summary        String?
+  matchingSkills String[]
+  missingSkills  String[]
+  matchScore     Float    @default(0)
+  feedback       String?
+  rawResponse    String?  // Store original AI JSON for debugging
+  processedAt    DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId])
+}
+
+// ─── Interview ────────────────────────────────────────────────────────────────
+model Interview {
+  id            String          @id @default(cuid())
+  applicationId String
+  scheduledAt   DateTime
+  duration      Int             @default(60) // minutes
+  type          InterviewType   @default(VIDEO)
+  location      String?
+  meetingUrl    String?
+  status        InterviewStatus @default(SCHEDULED)
+  notes         String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  application Application         @relation(fields: [applicationId], references: [id])
+  panelists   InterviewPanelist[]
+  feedbacks   InterviewFeedback[]
+
+  @@index([applicationId])
+  @@index([scheduledAt])
+}
+
+enum InterviewType {
+  PHONE
+  VIDEO
+  IN_PERSON
+  TECHNICAL
+  PANEL
+}
+
+enum InterviewStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  RESCHEDULED
+}
+
+model InterviewPanelist {
+  id          String   @id @default(cuid())
+  interviewId String
+  userId      String
+  createdAt   DateTime @default(now())
+
+  interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@unique([interviewId, userId])
+}
+
+model InterviewFeedback {
+  id                  String   @id @default(cuid())
+  interviewId         String
+  userId              String
+  rating              Int      // 1–10
+  technicalScore      Int?
+  communicationScore  Int?
+  problemSolvingScore Int?
+  notes               String
+  recommendation      String   // STRONG_YES, YES, NEUTRAL, NO, STRONG_NO
+  aiSummary           String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@unique([interviewId, userId])
+  @@index([interviewId])
+}
+
+// ─── Notification ─────────────────────────────────────────────────────────────
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  tenantId  String?
+  title     String
+  message   String
+  type      String   // APPLICATION_SUBMITTED, SHORTLISTED, INTERVIEW_SCHEDULED, etc.
+  isRead    Boolean  @default(false)
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+
+  @@index([userId])
+  @@index([userId, isRead])
+  @@index([tenantId])
+}
+
+// ─── Webhook ──────────────────────────────────────────────────────────────────
+model WebhookEndpoint {
+  id        String   @id @default(cuid())
+  userId    String
+  tenantId  String?
+  url       String
+  secret    String
+  events    String[] // e.g. ["candidate.applied", "interview.scheduled"]
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+  logs   WebhookDelivery[]
+
+  @@index([userId])
+  @@index([tenantId])
+}
+
+model WebhookDelivery {
+  id             String   @id @default(cuid())
+  endpointId     String
+  event          String
+  payload        Json
+  statusCode     Int?
+  responseBody   String?
+  success        Boolean  @default(false)
+  attempts       Int      @default(1)
+  idempotencyKey String?  @unique
+  deliveredAt    DateTime?
+  createdAt      DateTime @default(now())
+
+  endpoint WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@index([endpointId])
+  @@index([event])
+}
+
+// ─── AuditLog — Platform-wide activity history ────────────────────────────────
+// Records every important action across the platform.
+// actorId:    who performed the action
+// tenantId:   which company (null = platform-level)
+// action:     e.g. USER_CREATED, JOB_PUBLISHED, APPLICATION_STATUS_CHANGED
+// entityType: e.g. "User", "Job", "Application", "Company"
+// entityId:   the ID of the affected record
+// metadata:   any additional structured context (no passwords/secrets)
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?  // null for system-initiated actions
+  tenantId    String?  // null for platform-level actions
+  action      String   // e.g. USER_CREATED, JOB_PUBLISHED
+  entityType  String   // e.g. "User", "Job", "Application"
+  entityId    String?  // ID of the affected record
+  description String   // Human-readable summary
+  metadata    Json?    // Structured context (no secrets)
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  @@index([actorId])
+  @@index([tenantId])
+  @@index([action])
+  @@index([entityType])
+  @@index([createdAt])
+}

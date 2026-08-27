@@ -1,0 +1,38 @@
+version: '3.9'
+
+# ─────────────────────────────────────────────────────────────────
+# Recruitment Platform — Docker Compose
+#
+# Services that run in Docker:
+#   - redis        (cache, queue, rate-limiting)
+#
+# Services that run natively (already installed):
+#   - PostgreSQL   (use local installation on port 5432)
+#   - backend      (npm run dev in backend/)
+#   - worker       (npm run dev in worker/)
+#   - frontend     (npm run dev in frontend/)
+#
+# To start: docker-compose up -d redis
+# ─────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── Redis ────────────────────────────────────────────────────────
+  redis:
+    image: redis:7.2-alpine
+    container_name: recruitment_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --requirepass ""
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  redis_data:
+    driver: local

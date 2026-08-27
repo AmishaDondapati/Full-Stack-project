@@ -1,0 +1,40 @@
+{
+  "_comment": [
+    "IAM Role — ECS Task Execution Role",
+    "",
+    "PURPOSE:",
+    "  AWS uses this role (not your application) to:",
+    "    1. Pull the Docker image from ECR",
+    "    2. Write container logs to CloudWatch Logs",
+    "    3. Read secrets from AWS Secrets Manager (injected as env vars at startup)",
+    "",
+    "  This role is assumed by the ECS agent, NOT by your application code.",
+    "",
+    "CREATE COMMANDS:",
+    "  # Create the role with the trust policy",
+    "  aws iam create-role \\",
+    "    --role-name recruitment-ecs-execution-role \\",
+    "    --assume-role-policy-document file://infra/aws/iam/ecs-execution-role.json",
+    "",
+    "  # Attach the AWS-managed policy for ECR + CloudWatch",
+    "  aws iam attach-role-policy \\",
+    "    --role-name recruitment-ecs-execution-role \\",
+    "    --policy-arn arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy",
+    "",
+    "  # Attach the custom Secrets Manager policy",
+    "  aws iam put-role-policy \\",
+    "    --role-name recruitment-ecs-execution-role \\",
+    "    --policy-name recruitment-secrets-read \\",
+    "    --policy-document file://infra/aws/iam/execution-role-secrets-policy.json"
+  ],
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Service": "ecs-tasks.amazonaws.com"
+      },
+      "Action": "sts:AssumeRole"
+    }
+  ]
+}

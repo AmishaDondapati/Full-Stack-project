@@ -1,0 +1,78 @@
+{
+  "_comment": [
+    "ECS Task Definition — Worker (BullMQ consumer)",
+    "",
+    "The worker is a separate ECS service from the backend.",
+    "It connects to the same Redis and PostgreSQL but exposes NO ports.",
+    "It can be scaled independently by adding more ECS tasks.",
+    "",
+    "BullMQ job locking ensures multiple worker tasks do NOT process the same job.",
+    "Concurrency per task is configured inside worker/src/worker.ts (currently 5).",
+    "",
+    "Replace <PLACEHOLDER> values before registering.",
+    "",
+    "REGISTER:",
+    "  aws ecs register-task-definition --cli-input-json file://infra/aws/ecs/task-def-worker.json"
+  ],
+  "family": "recruitment-worker",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+
+  "cpu": "512",
+  "memory": "1024",
+
+  "executionRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/recruitment-ecs-execution-role",
+  "taskRoleArn":      "arn:aws:iam::<AWS_ACCOUNT_ID>:role/recruitment-ecs-task-role",
+
+  "containerDefinitions": [
+    {
+      "name": "recruitment-worker",
+
+      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/recruitment-worker:<IMAGE_TAG>",
+
+      "essential": true,
+
+      "environment": [
+        { "name": "NODE_ENV",    "value": "production" },
+        { "name": "AI_MODEL",    "value": "gpt-4o-mini" },
+        { "name": "AI_BASE_URL", "value": "https://api.openai.com/v1" }
+      ],
+
+      "secrets": [
+        {
+          "name":      "DATABASE_URL",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:recruitment/prod/DATABASE_URL"
+        },
+        {
+          "name":      "REDIS_URL",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:recruitment/prod/REDIS_URL"
+        },
+        {
+          "name":      "AI_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:recruitment/prod/AI_API_KEY"
+        }
+      ],
+
+      "healthCheck": {
+        "_comment": "Worker has no HTTP endpoint — check the Node process is alive",
+        "command":     ["CMD-SHELL", "pgrep -f 'node dist/worker.js' || exit 1"],
+        "interval":    30,
+        "timeout":     10,
+        "retries":     3,
+        "startPeriod": 30
+      },
+
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group":         "/ecs/recruitment-worker",
+          "awslogs-region":        "<AWS_REGION>",
+          "awslogs-stream-prefix": "ecs",
+          "awslogs-create-group":  "true"
+        }
+      },
+
+      "stopTimeout": 30
+    }
+  ]
+}

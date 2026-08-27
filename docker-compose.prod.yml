@@ -1,0 +1,230 @@
+version: '3.9'
+
+# =============================================================================
+# Recruitment Platform — Production Docker Compose
+#
+# PURPOSE:
+#   Local testing of the full production container stack.
+#   Mirrors the ECS architecture but runs on a single machine.
+#
+# QUICK START:
+#   1. cp .env.example .env.production
+#   2. Fill in real values in .env.production
+#   3. docker compose -f docker-compose.prod.yml --env-file .env.production up --build -d
+#   4. Open http://localhost:5000
+#
+# INDIVIDUAL COMMANDS:
+#   Logs:    docker compose -f docker-compose.prod.yml logs -f backend
+#   Shell:   docker compose -f docker-compose.prod.yml exec backend sh
+#   Stop:    docker compose -f docker-compose.prod.yml down
+#   Destroy: docker compose -f docker-compose.prod.yml down -v   (removes volumes)
+#
+# NETWORK:
+#   All containers share "recruitment_net" (internal bridge).
+#   Containers talk to each other by service name: redis:6379, postgres:5432
+#   Only the backend port (5000) is published to the host.
+#
+# PRODUCTION DIFFERENCES vs this file:
+#   - PostgreSQL  → AWS RDS (not a container)
+#   - Redis       → AWS ElastiCache (not a container)
+#   - Uploads     → AWS S3 (not a local volume)
+#   - Secrets     → AWS Secrets Manager (not .env file)
+# =============================================================================
+
+services:
+
+  # ── PostgreSQL ───────────────────────────────────────────────────────────────
+  # For local prod testing only.
+  # On real AWS production: replace with RDS — set DATABASE_URL to the RDS endpoint.
+  postgres:
+    image: postgres:16-alpine
+    container_name: recruitment_postgres_prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       ${POSTGRES_DB:-recruitment_db}
+      POSTGRES_USER:     ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - recruitment_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-recruitment_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ── Redis ────────────────────────────────────────────────────────────────────
+  # Cache + BullMQ message broker.
+  # On real AWS production: replace with ElastiCache — set REDIS_URL to the cluster endpoint.
+  redis:
+    image: redis:7.2-alpine
+    container_name: recruitment_redis_prod
+    restart: unless-stopped
+    command: >
+      redis-server
+      --appendonly yes
+      --requirepass "${REDIS_PASSWORD:-}"
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    networks:
+      - recruitment_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── DB Migration (one-shot job) ───────────────────────────────────────────────
+  # Runs `prisma migrate deploy` once before the backend starts.
+  # Uses restart:no — exits when done.  The backend depends on this completing.
+  # NEVER runs `prisma migrate reset` or `prisma db push` in production.
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: production
+    container_name: recruitment_migrate
+    restart: "no"
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.production}
+      NODE_ENV: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - recruitment_net
+
+  # ── Backend ──────────────────────────────────────────────────────────────────
+  # Express API + WebSocket server.
+  # Also serves the React frontend from frontend/dist/ (same-port architecture).
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: production
+    image: recruitment-backend:${IMAGE_TAG:-latest}
+    container_name: recruitment_backend_prod
+    restart: unless-stopped
+    ports:
+      - "${PORT:-5000}:5000"
+    environment:
+      NODE_ENV:                 production
+      PORT:                     5000
+      DATABASE_URL:             ${DATABASE_URL:?Set DATABASE_URL in .env.production}
+      JWT_SECRET:               ${JWT_SECRET:?Set JWT_SECRET in .env.production}
+      JWT_EXPIRES_IN:           ${JWT_EXPIRES_IN:-15m}
+      REFRESH_TOKEN_SECRET:     ${REFRESH_TOKEN_SECRET:?Set REFRESH_TOKEN_SECRET in .env.production}
+      REFRESH_TOKEN_EXPIRES_IN: ${REFRESH_TOKEN_EXPIRES_IN:-7d}
+      REDIS_URL:                ${REDIS_URL:-redis://redis:6379}
+      FRONTEND_URL:             ${FRONTEND_URL:-http://localhost:5000}
+      CORS_ORIGINS:             ${CORS_ORIGINS:-http://localhost:5000}
+      AI_API_KEY:               ${AI_API_KEY:-}
+      AI_MODEL:                 ${AI_MODEL:-gpt-4o-mini}
+      AI_BASE_URL:              ${AI_BASE_URL:-https://api.openai.com/v1}
+      UPLOAD_DIR:               /app/uploads
+      MAX_FILE_SIZE_MB:         ${MAX_FILE_SIZE_MB:-10}
+      CDN_CACHE_MAX_AGE:        ${CDN_CACHE_MAX_AGE:-31536000}
+      AWS_REGION:               ${AWS_REGION:-ap-south-1}
+      AWS_ACCESS_KEY_ID:        ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY:    ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_S3_BUCKET:            ${AWS_S3_BUCKET:-}
+      GOOGLE_CLIENT_ID:         ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET:     ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI:      ${GOOGLE_REDIRECT_URI:-http://localhost:5000/api/v1/auth/google/callback}
+      WEBHOOK_SECRET:           ${WEBHOOK_SECRET:-}
+      RATE_LIMIT_WINDOW_MS:     ${RATE_LIMIT_WINDOW_MS:-900000}
+      RATE_LIMIT_MAX_REQUESTS:  ${RATE_LIMIT_MAX_REQUESTS:-100}
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - recruitment_net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:5000/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ── Worker ───────────────────────────────────────────────────────────────────
+  # BullMQ consumer — resume analysis, AI processing, notifications.
+  # Separate process: can be scaled independently of the backend.
+  # Build context is project ROOT so Prisma schema is accessible.
+  worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+      target: production
+    image: recruitment-worker:${IMAGE_TAG:-latest}
+    container_name: recruitment_worker_prod
+    restart: unless-stopped
+    environment:
+      NODE_ENV:    production
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.production}
+      REDIS_URL:   ${REDIS_URL:-redis://redis:6379}
+      AI_API_KEY:  ${AI_API_KEY:-}
+      AI_MODEL:    ${AI_MODEL:-gpt-4o-mini}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - recruitment_net
+
+  # ── Frontend (optional — standalone Nginx) ───────────────────────────────────
+  # Uncomment to test the frontend as an independent Nginx container.
+  # In the default same-port architecture this is NOT needed —
+  # the backend Express server serves frontend/dist/ on port 5000.
+  #
+  # frontend:
+  #   build:
+  #     context: ./frontend
+  #     dockerfile: Dockerfile
+  #     target: production
+  #     args:
+  #       VITE_API_URL: ${VITE_API_URL:-http://localhost:5000}
+  #       VITE_WS_URL:  ${VITE_WS_URL:-ws://localhost:5000}
+  #       VITE_CDN_URL: ${VITE_CDN_URL:-}
+  #   image: recruitment-frontend:${IMAGE_TAG:-latest}
+  #   container_name: recruitment_frontend_prod
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #   networks:
+  #     - recruitment_net
+  #   healthcheck:
+  #     test: ["CMD", "wget", "-qO-", "http://localhost:80/"]
+  #     interval: 30s
+  #     timeout: 10s
+  #     retries: 3
+
+# ── Persistent Volumes ────────────────────────────────────────────────────────
+# Named volumes survive container restarts.
+# On AWS: postgres/redis → managed services; uploads → EFS or S3.
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  uploads_data:
+    driver: local
+
+# ── Network ───────────────────────────────────────────────────────────────────
+# Internal bridge network — containers reach each other by service name.
+# Nothing internal is exposed to the internet except published ports.
+networks:
+  recruitment_net:
+    driver: bridge

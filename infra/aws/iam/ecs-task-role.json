@@ -1,0 +1,40 @@
+{
+  "_comment": [
+    "IAM Role — ECS Task Role",
+    "",
+    "PURPOSE:",
+    "  This role is assumed by YOUR APPLICATION CODE running inside the container.",
+    "  It allows the application to call AWS APIs directly.",
+    "",
+    "  DIFFERENT FROM the Execution Role:",
+    "    Execution Role = used by ECS agent (pull image, write logs, read secrets)",
+    "    Task Role      = used by your application code (S3, SES, etc.)",
+    "",
+    "CURRENT PERMISSIONS:",
+    "  - S3: read/write to the resumes bucket (resume upload feature)",
+    "  - CloudWatch: put custom metrics (optional monitoring)",
+    "",
+    "  Do NOT add permissions your application does not need.",
+    "  Follow least-privilege: grant only what is required.",
+    "",
+    "CREATE COMMANDS:",
+    "  aws iam create-role \\",
+    "    --role-name recruitment-ecs-task-role \\",
+    "    --assume-role-policy-document file://infra/aws/iam/ecs-task-role.json",
+    "",
+    "  aws iam put-role-policy \\",
+    "    --role-name recruitment-ecs-task-role \\",
+    "    --policy-name recruitment-app-permissions \\",
+    "    --policy-document file://infra/aws/iam/task-role-app-policy.json"
+  ],
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Service": "ecs-tasks.amazonaws.com"
+      },
+      "Action": "sts:AssumeRole"
+    }
+  ]
+}

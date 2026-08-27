@@ -1,0 +1,75 @@
+# ─── Secrets — NEVER commit these ────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+.env.production
+backend/.env
+backend/.env.local
+worker/.env
+
+# ─── Node dependencies ────────────────────────────────────────────────────────
+node_modules/
+**/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ─── Build outputs ────────────────────────────────────────────────────────────
+dist/
+build/
+**/dist/
+frontend/dist/
+backend/dist/
+worker/dist/
+
+# ─── TypeScript ───────────────────────────────────────────────────────────────
+*.tsbuildinfo
+
+# ─── Database ─────────────────────────────────────────────────────────────────
+*.db
+*.db-journal
+
+# ─── Uploaded user files ──────────────────────────────────────────────────────
+uploads/
+temp/
+backend/uploads/
+
+# ─── Logs ─────────────────────────────────────────────────────────────────────
+logs/
+*.log
+backend/install.log
+backend/tsc_check.log
+build.log
+install.log
+
+# ─── OS files ─────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ─── IDE ──────────────────────────────────────────────────────────────────────
+.idea/
+*.iml
+.vscode/settings.json
+*.suo
+*.user
+
+# ─── Docker ───────────────────────────────────────────────────────────────────
+.docker/
+
+# ─── Test coverage ────────────────────────────────────────────────────────────
+coverage/
+
+# ─── Prisma generated (regenerated on build) ─────────────────────────────────
+backend/node_modules/.prisma/
+
+# ─── Java / Maven (bookstore project) ────────────────────────────────────────
+target/
+*.class
+*.jar
+*.war
+
+# ─── Misc ─────────────────────────────────────────────────────────────────────
+.cache/
+.turbo/

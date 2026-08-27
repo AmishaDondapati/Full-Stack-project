@@ -1,0 +1,47 @@
+# Dependencies — reinstalled inside Docker
+node_modules/
+
+# Compiled output — rebuilt inside Docker
+dist/
+
+# Secrets — NEVER bake into images
+.env
+.env.*
+!.env.example
+
+# Test files
+tests/
+coverage/
+*.test.ts
+*.spec.ts
+jest.config.*
+
+# Logs
+*.log
+logs/
+install.log
+tsc_check.log
+
+# Uploaded user files (mounted as Docker volume)
+uploads/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+# Docs
+*.md
+docs/
+
+# Docker itself
+Dockerfile*
+.dockerignore
+
+# TS incremental info
+*.tsbuildinfo
